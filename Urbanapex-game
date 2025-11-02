@@ -1,0 +1,651 @@
+// URBAN APEX - Core Game Engine
+// Main.h
+#pragma once
+#include <memory>
+#include <vector>
+
+class UrbanApexGame {
+private:
+    // Core systems
+    std::unique_ptr<class WorldManager> worldManager;
+    std::unique_ptr<class VehicleManager> vehicleManager;
+    std::unique_ptr<class PhysicsEngine> physicsEngine;
+    std::unique_ptr<class RenderSystem> renderSystem;
+    std::unique_ptr<class AudioSystem> audioSystem;
+    std::unique_ptr<class WeatherSystem> weatherSystem;
+    std::unique_ptr<class NetworkManager> networkManager;
+    std::unique_ptr<class UIManager> uiManager;
+
+    bool isRunning;
+    float currentTimeScale;
+
+public:
+    UrbanApexGame();
+    ~UrbanApexGame();
+
+    bool Initialize();
+    void Run();
+    void Shutdown();
+    void Update(float deltaTime);
+    void Render();
+};
+
+// VehiclePhysics.h
+#pragma once
+#include "MathUtils.h"
+
+struct VehicleConfiguration {
+    float mass;
+    float wheelBase;
+    float maxSteeringAngle;
+    float enginePower;
+    float driftStability;
+    // ... more parameters
+};
+
+struct VehicleState {
+    Vector3 position;
+    Vector3 velocity;
+    Vector3 acceleration;
+    Quaternion rotation;
+    float steeringAngle;
+    float throttle;
+    float brake;
+    bool isDrifting;
+    // ... more state variables
+};
+
+class VehiclePhysics {
+private:
+    VehicleConfiguration config;
+    VehicleState currentState;
+    VehicleState previousState;
+    
+    // Drift mechanics
+    float driftAngle;
+    float driftPoints;
+    float driftMultiplier;
+    
+    // Damage system
+    float damageLevel;
+    Vector3 damagePoints[10]; // Damage locations
+    
+    // UE5 Integration
+    class UChaosVehicleMovementComponent* vehicleComponent;
+
+public:
+    VehiclePhysics();
+    
+    void Initialize(const VehicleConfiguration& configuration);
+    void UpdatePhysics(float deltaTime);
+    void ApplyInput(float throttle, float brake, float steering);
+    void CalculateDrift();
+    void ApplyDamage(const struct CollisionData& collision);
+    void Reset();
+    
+    // Getters
+    const VehicleState& GetState() const { return currentState; }
+    float GetDriftMultiplier() const { return driftMultiplier; }
+    float GetDamageLevel() const { return damageLevel; }
+    bool IsDrifting() const { return currentState.isDrifting; }
+    
+private:
+    void UpdateSuspension();
+    void UpdateWheelForces();
+    void UpdateAerodynamics();
+    void UpdateEngineAndTransmission();
+    bool IsDriftingConditionMet() const;
+    void ApplyDamageEffects();
+};
+
+// WeatherSystem.h
+#pragma once
+
+enum class WeatherType {
+    CLEAR,
+    RAIN,
+    HEAVY_RAIN,
+    FOG,
+    STORM,
+    COUNT
+};
+
+enum class TimeOfDay {
+    DAWN,
+    DAY,
+    DUSK,
+    NIGHT,
+    COUNT
+};
+
+struct WeatherState {
+    WeatherType currentWeather;
+    WeatherType targetWeather;
+    float weatherIntensity;
+    float transitionProgress;
+    TimeOfDay timeOfDay;
+    float dayNightProgress; // 0.0 to 1.0
+};
+
+class WeatherSystem {
+private:
+    WeatherState currentState;
+    float weatherTimer;
+    float timeScale; // Real-time vs game-time
+    
+    // UE5 Effects
+    class UNiagaraSystem* rainEffect;
+    class UNiagaraSystem* snowEffect;
+    class UExponentialHeightFog* fogComponent;
+    class UDirectionalLightComponent* sunLight;
+    class USkyAtmosphereComponent* skyAtmosphere;
+
+public:
+    WeatherSystem();
+    
+    void Initialize();
+    void Update(float deltaTime);
+    void TransitionToWeather(WeatherType newWeather, float duration);
+    
+    // Environmental effects on gameplay
+    float GetTireGripMultiplier() const;
+    float GetVisibilityRange() const;
+    float GetEnginePowerMultiplier() const;
+    
+    // Getters
+    const WeatherState& GetCurrentState() const { return currentState; }
+    bool IsRaining() const { return currentState.currentWeather == WeatherType::RAIN || 
+                                   currentState.currentWeather == WeatherType::HEAVY_RAIN; }
+    
+private:
+    void UpdateDayNightCycle(float deltaTime);
+    void UpdateWeatherTransitions(float deltaTime);
+    void UpdateUE5Effects();
+    void UpdateRainIntensity();
+    void UpdateFogDensity();
+    bool ShouldChangeWeather() const;
+    WeatherType CalculateNextWeather() const;
+};
+
+// VehicleCustomization.h
+#pragma once
+#include <string>
+#include <unordered_map>
+
+struct Color {
+    float r, g, b, a;
+};
+
+enum class FinishType {
+    GLOSS,
+    MATTE,
+    METALLIC,
+    CHROME,
+    PEARLESCENT
+};
+
+struct DecalData {
+    std::string texturePath;
+    Vector2 position;
+    Vector2 size;
+    float rotation;
+    Color tint;
+    int layer;
+};
+
+struct PerformancePart {
+    std::string name;
+    std::string category;
+    float performanceBoost;
+    float weightChange;
+    // ... more properties
+};
+
+class VehicleCustomization {
+private:
+    class VehicleBase* targetVehicle;
+    std::unordered_map<std::string, PerformancePart> installedParts;
+    std::vector<DecalData> decals;
+    
+    // UE5 Material system
+    class UMaterialInstanceDynamic* paintMaterial;
+    class UMaterialInstanceDynamic* decalMaterial;
+    class UStaticMeshComponent* bodyMesh;
+
+public:
+    VehicleCustomization();
+    
+    void Initialize(class VehicleBase* vehicle);
+    void ApplyPaint(Color newColor, FinishType finish);
+    void InstallPerformancePart(const std::string& partId, const PerformancePart& part);
+    void RemovePerformancePart(const std::string& partId);
+    void ApplyVisualDamage(float intensity, const Vector3& location);
+    void RepairDamage();
+    
+    // Livery editor
+    void AddDecal(const DecalData& decal);
+    void RemoveDecal(int index);
+    void SaveLivery(const std::string& name);
+    void LoadLivery(const std::string& name);
+    
+    // Getters
+    const std::vector<DecalData>& GetDecals() const { return decals; }
+    float GetPerformanceMultiplier() const;
+
+private:
+    void UpdateVehicleStats();
+    void CreatePaintMaterial();
+};
+
+// CameraSystem.h
+#pragma once
+
+enum class CameraMode {
+    THIRD_PERSON,
+    FIRST_PERSON,
+    HOOD_CAM,
+    CINEMATIC,
+    PHOTO_MODE
+};
+
+struct CameraTransition {
+    CameraMode from;
+    CameraMode to;
+    float duration;
+    float progress;
+    bool isTransitioning;
+};
+
+class CameraSystem {
+private:
+    CameraMode currentMode;
+    CameraTransition activeTransition;
+    
+    // Camera components
+    class UCameraComponent* thirdPersonCam;
+    class UCameraComponent* firstPersonCam;
+    class UCameraComponent* hoodCam;
+    class UCameraComponent* cinematicCam;
+    
+    // Target vehicle
+    class VehicleBase* targetVehicle;
+    
+    // Camera effects
+    float cameraShakeIntensity;
+    float motionBlurAmount;
+
+public:
+    CameraSystem();
+    
+    void Initialize(class VehicleBase* vehicle);
+    void Update(float deltaTime);
+    void SwitchCameraMode(CameraMode newMode, float transitionTime = 0.5f);
+    
+    // Camera effects
+    void ApplyCameraShake(float intensity, float duration);
+    void SetMotionBlur(bool enabled);
+    
+    // Photo mode
+    void EnterPhotoMode();
+    void ExitPhotoMode();
+    
+private:
+    void UpdateThirdPersonCamera(float deltaTime);
+    void UpdateFirstPersonCamera(float deltaTime);
+    void UpdateCameraTransition(float deltaTime);
+    void CalculateCameraShake(Vector3& position, Quaternion& rotation);
+};
+
+// Main.cpp
+#include "Main.h"
+#include "VehiclePhysics.h"
+#include "WeatherSystem.h"
+#include "VehicleCustomization.h"
+#include "CameraSystem.h"
+
+UrbanApexGame::UrbanApexGame() 
+    : isRunning(false)
+    , currentTimeScale(1.0f)
+{
+    // Initialize core systems
+    worldManager = std::make_unique<WorldManager>();
+    vehicleManager = std::make_unique<VehicleManager>();
+    physicsEngine = std::make_unique<PhysicsEngine>();
+    renderSystem = std::make_unique<RenderSystem>();
+    audioSystem = std::make_unique<AudioSystem>();
+    weatherSystem = std::make_unique<WeatherSystem>();
+    networkManager = std::make_unique<NetworkManager>();
+    uiManager = std::make_unique<UIManager>();
+}
+
+bool UrbanApexGame::Initialize() {
+    // Initialize all subsystems
+    if (!renderSystem->Initialize()) return false;
+    if (!physicsEngine->Initialize()) return false;
+    if (!audioSystem->Initialize()) return false;
+    if (!weatherSystem->Initialize()) return false;
+    
+    // Load world and vehicles
+    worldManager->LoadWorld("Aethelburg");
+    vehicleManager->Initialize();
+    
+    // Start game loop
+    isRunning = true;
+    return true;
+}
+
+void UrbanApexGame::Run() {
+    auto lastTime = std::chrono::high_resolution_clock::now();
+    
+    while (isRunning) {
+        auto currentTime = std::chrono::high_resolution_clock::now();
+        float deltaTime = std::chrono::duration<float>(currentTime - lastTime).count();
+        lastTime = currentTime;
+        
+        // Apply time scaling
+        deltaTime *= currentTimeScale;
+        
+        Update(deltaTime);
+        Render();
+        
+        // Handle system events
+        if (ShouldQuit()) {
+            isRunning = false;
+        }
+    }
+}
+
+void UrbanApexGame::Update(float deltaTime) {
+    // Update all game systems
+    weatherSystem->Update(deltaTime);
+    physicsEngine->Update(deltaTime);
+    vehicleManager->Update(deltaTime);
+    worldManager->Update(deltaTime);
+    audioSystem->Update(deltaTime);
+    networkManager->Update(deltaTime);
+    uiManager->Update(deltaTime);
+}
+
+void UrbanApexGame::Render() {
+    renderSystem->BeginFrame();
+    
+    // Render world
+    worldManager->Render();
+    
+    // Render vehicles
+    vehicleManager->Render();
+    
+    // Render UI
+    uiManager->Render();
+    
+    renderSystem->EndFrame();
+}
+
+// VehiclePhysics.cpp
+#include "VehiclePhysics.h"
+
+void VehiclePhysics::UpdatePhysics(float deltaTime) {
+    // Store previous state
+    previousState = currentState;
+    
+    // Update vehicle dynamics
+    UpdateSuspension();
+    UpdateWheelForces();
+    UpdateAerodynamics();
+    UpdateEngineAndTransmission();
+    
+    // Drift calculations
+    if (IsDriftingConditionMet()) {
+        CalculateDrift();
+        driftPoints += driftAngle * deltaTime;
+        currentState.isDrifting = true;
+    } else {
+        currentState.isDrifting = false;
+        driftPoints *= 0.95f; // Decay drift points
+    }
+    
+    // Update drift multiplier
+    driftMultiplier = 1.0f + (driftPoints * 0.01f);
+    
+    // Damage effects on performance
+    ApplyDamageEffects();
+    
+    // Update UE5 vehicle component
+    if (vehicleComponent) {
+        // Sync physics state with UE5 component
+        vehicleComponent->SetTargetLocation(currentState.position);
+        vehicleComponent->SetTargetRotation(currentState.rotation);
+    }
+}
+
+void VehiclePhysics::CalculateDrift() {
+    Vector3 velocityDir = currentState.velocity.Normalized();
+    Vector3 forwardDir = currentState.rotation.GetForwardVector();
+    
+    // Calculate angle between velocity and forward direction
+    driftAngle = acos(velocityDir.Dot(forwardDir));
+    
+    // Only count as drift if angle is significant
+    if (driftAngle > 0.3f && driftAngle < 1.2f) {
+        driftPoints += driftAngle * 2.0f;
+    }
+}
+
+void VehiclePhysics::ApplyDamage(const CollisionData& collision) {
+    damageLevel += collision.impactForce * 0.1f;
+    damageLevel = Math::Clamp(damageLevel, 0.0f, 100.0f);
+    
+    // Add damage point at collision location
+    for (int i = 0; i < 10; ++i) {
+        if (damagePoints[i].LengthSquared() < 0.1f) {
+            damagePoints[i] = collision.impactPoint;
+            break;
+        }
+    }
+}
+
+// WeatherSystem.cpp
+#include "WeatherSystem.h"
+
+void WeatherSystem::Update(float deltaTime) {
+    // Update day/night cycle
+    UpdateDayNightCycle(deltaTime);
+    
+    // Update weather transitions
+    UpdateWeatherTransitions(deltaTime);
+    
+    // Random weather changes
+    weatherTimer -= deltaTime;
+    if (weatherTimer <= 0.0f && ShouldChangeWeather()) {
+        WeatherType newWeather = CalculateNextWeather();
+        TransitionToWeather(newWeather, 45.0f); // 45-second transition
+        weatherTimer = Math::Random(120.0f, 600.0f); // 2-10 minutes
+    }
+    
+    // Update UE5 visual effects
+    UpdateUE5Effects();
+}
+
+void WeatherSystem::UpdateDayNightCycle(float deltaTime) {
+    currentState.dayNightProgress += deltaTime * timeScale / 1440.0f; // 24 minutes real-time = 24 hours game-time
+    if (currentState.dayNightProgress >= 1.0f) {
+        currentState.dayNightProgress = 0.0f;
+    }
+    
+    // Update time of day
+    if (currentState.dayNightProgress < 0.25f) currentState.timeOfDay = TimeOfDay::DAWN;
+    else if (currentState.dayNightProgress < 0.5f) currentState.timeOfDay = TimeOfDay::DAY;
+    else if (currentState.dayNightProgress < 0.75f) currentState.timeOfDay = TimeOfDay::DUSK;
+    else currentState.timeOfDay = TimeOfDay::NIGHT;
+    
+    // Update sun position and lighting
+    if (sunLight) {
+        float sunAngle = currentState.dayNightProgress * 360.0f - 90.0f;
+        sunLight->SetRelativeRotation(FRotator(sunAngle, 0.0f, 0.0f));
+    }
+}
+
+float WeatherSystem::GetTireGripMultiplier() const {
+    float baseGrip = 1.0f;
+    
+    switch (currentState.currentWeather) {
+        case WeatherType::RAIN:
+            baseGrip = 0.7f;
+            break;
+        case WeatherType::HEAVY_RAIN:
+        case WeatherType::STORM:
+            baseGrip = 0.5f;
+            break;
+        case WeatherType::FOG:
+            baseGrip = 0.9f;
+            break;
+        default:
+            baseGrip = 1.0f;
+    }
+    
+    // Night time reduces grip slightly
+    if (currentState.timeOfDay == TimeOfDay::NIGHT) {
+        baseGrip *= 0.95f;
+    }
+    
+    return baseGrip;
+}
+
+// VehicleCustomization.cpp
+#include "VehicleCustomization.h"
+
+void VehicleCustomization::ApplyPaint(Color newColor, FinishType finish) {
+    if (!paintMaterial) {
+        CreatePaintMaterial();
+    }
+    
+    // Convert our Color to UE5 FLinearColor
+    FLinearColor ueColor(newColor.r, newColor.g, newColor.b, newColor.a);
+    paintMaterial->SetVectorParameterValue("BaseColor", ueColor);
+    
+    // Set finish type
+    float roughness = 0.5f;
+    float metallic = 0.0f;
+    
+    switch (finish) {
+        case FinishType::GLOSS:
+            roughness = 0.3f;
+            break;
+        case FinishType::MATTE:
+            roughness = 0.8f;
+            break;
+        case FinishType::METALLIC:
+            metallic = 1.0f;
+            roughness = 0.4f;
+            break;
+        case FinishType::CHROME:
+            metallic = 1.0f;
+            roughness = 0.1f;
+            break;
+        case FinishType::PEARLESCENT:
+            // Complex material with pearl effect
+            paintMaterial->SetScalarParameterValue("Pearlescent", 1.0f);
+            break;
+    }
+    
+    paintMaterial->SetScalarParameterValue("Roughness", roughness);
+    paintMaterial->SetScalarParameterValue("Metallic", metallic);
+}
+
+void VehicleCustomization::InstallPerformancePart(const std::string& partId, const PerformancePart& part) {
+    installedParts[partId] = part;
+    UpdateVehicleStats();
+}
+
+float VehicleCustomization::GetPerformanceMultiplier() const {
+    float multiplier = 1.0f;
+    
+    for (const auto& part : installedParts) {
+        multiplier += part.second.performanceBoost;
+    }
+    
+    return multiplier;
+}
+
+// CameraSystem.cpp
+#include "CameraSystem.h"
+
+void CameraSystem::Update(float deltaTime) {
+    if (activeTransition.isTransitioning) {
+        UpdateCameraTransition(deltaTime);
+    } else {
+        switch (currentMode) {
+            case CameraMode::THIRD_PERSON:
+                UpdateThirdPersonCamera(deltaTime);
+                break;
+            case CameraMode::FIRST_PERSON:
+            case CameraMode::HOOD_CAM:
+                UpdateFirstPersonCamera(deltaTime);
+                break;
+            case CameraMode::CINEMATIC:
+                // Cinematic camera logic
+                break;
+            case CameraMode::PHOTO_MODE:
+                // Photo mode logic
+                break;
+        }
+    }
+    
+    // Apply camera effects
+    if (cameraShakeIntensity > 0.0f) {
+        cameraShakeIntensity -= deltaTime * 2.0f;
+        if (cameraShakeIntensity < 0.0f) cameraShakeIntensity = 0.0f;
+    }
+}
+
+void CameraSystem::UpdateThirdPersonCamera(float deltaTime) {
+    if (!targetVehicle) return;
+    
+    VehicleState vehicleState = targetVehicle->GetPhysicsState();
+    
+    // Calculate camera position behind vehicle
+    Vector3 vehiclePos = vehicleState.position;
+    Vector3 vehicleForward = vehicleState.rotation.GetForwardVector();
+    Vector3 vehicleUp = vehicleState.rotation.GetUpVector();
+    
+    // Base position behind vehicle
+    Vector3 cameraOffset = -vehicleForward * 6.0f + vehicleUp * 2.0f;
+    Vector3 targetPosition = vehiclePos + cameraOffset;
+    
+    // Add camera shake
+    Vector3 shakeOffset;
+    Quaternion shakeRotation;
+    CalculateCameraShake(shakeOffset, shakeRotation);
+    
+    targetPosition += shakeOffset;
+    
+    // Look at point slightly ahead of vehicle
+    Vector3 lookAtPoint = vehiclePos + vehicleForward * 5.0f;
+    
+    // Apply camera position and rotation
+    // (This would interface with UE5 camera system)
+}
+
+void CameraSystem::SwitchCameraMode(CameraMode newMode, float transitionTime) {
+    if (newMode == currentMode) return;
+    
+    activeTransition.from = currentMode;
+    activeTransition.to = newMode;
+    activeTransition.duration = transitionTime;
+    activeTransition.progress = 0.0f;
+    activeTransition.isTransitioning = true;
+    
+    // Disable current camera, enable new one during transition
+}
+
+// Entry point
+int main() {
+    UrbanApexGame game;
+    
+    if (game.Initialize()) {
+        game.Run();
+    }
+    
+    game.Shutdown();
+    return 0;
+}
